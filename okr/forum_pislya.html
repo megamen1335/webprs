@@ -52,7 +52,7 @@
   const showError = text => { $('error').textContent = text; };
   const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 
-  // ---------- Сховище: єдине місце, що знає про localStorage ----------
+  
   const storage = {
     read(key) {
       try { return localStorage.getItem(key); } catch { return null; }
@@ -79,10 +79,10 @@
     return [];
   }
 
-  // ---------- Стан ----------
+  
   let topics = load();
   let page = 1;
-  const drafts = new Map(); // чернетки відповідей за id теми
+  const drafts = new Map(); 
 
   let authorId = storage.read(KEYS.author);
   if (!authorId) {
@@ -95,7 +95,7 @@
     id: newId(), authorId, author: $('userName').value.trim() || 'Гість', text
   });
 
-  // ---------- Відображення ----------
+  
   function el(tag, props = {}, ...children) {
     const node = Object.assign(document.createElement(tag), props);
     node.append(...children);
@@ -131,7 +131,7 @@
     return node;
   }
 
-  // Повне перемальовування лише поточної сторінки
+  
   function renderPage() {
     const pages = Math.max(1, Math.ceil(topics.length / PAGE_SIZE));
     page = Math.min(page, pages);
@@ -142,7 +142,7 @@
     $('next').disabled = page === pages;
   }
 
-  // ---------- Події ----------
+  
   $('topicForm').addEventListener('submit', event => {
     event.preventDefault();
     const form = event.target;
@@ -156,7 +156,7 @@
     renderPage();
   });
 
-  // Делегування: по одному обробнику на весь список
+  
   $('topics').addEventListener('submit', event => {
     event.preventDefault();
     const card = event.target.closest('.topic');
@@ -208,7 +208,7 @@
   $('next').addEventListener('click', () => { page++; renderPage(); });
   $('userName').addEventListener('input', e => storage.write(KEYS.name, e.target.value));
 
-  // Синхронізація між вкладками
+  
   window.addEventListener('storage', event => {
     if (event.key === KEYS.data) { topics = load(); renderPage(); }
   });
