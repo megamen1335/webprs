@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Простий форум</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; padding: 16px; background: #f4f6f8; color: #222; }
+  section, .topic { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+  input, textarea { width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid #bbb; border-radius: 4px; font: inherit; }
+  button { padding: 6px 12px; border: 0; border-radius: 4px; background: #2563eb; color: #fff; cursor: pointer; }
+  button.delete { background: #dc2626; }
+  .message { border-top: 1px solid #eee; padding: 8px 0; }
+  .message p { margin: 4px 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .message button { margin-right: 6px; }
+  h2 { overflow-wrap: anywhere; }
+</style>
+</head>
+<body>
+<h1>Простий форум</h1>
+
+<section>
+  <label for="userName">Ваше ім'я</label>
+  <input id="userName" placeholder="Наприклад, Микита">
+</section>
+
+<section>
+  <form id="topicForm">
+    <input id="topicTitle" placeholder="Назва нової теми" required>
+    <textarea id="topicText" placeholder="Перше повідомлення" required></textarea>
+    <button type="submit">Створити тему</button>
+  </form>
+</section>
+
+<div id="topics"></div>
+
+<script>
+const userName = document.getElementById('userName');
+const topicForm = document.getElementById('topicForm');
+const topicTitle = document.getElementById('topicTitle');
+const topicText = document.getElementById('topicText');
+const topicsBox = document.getElementById('topics');
+
+// Завантаження збережених даних
+let topics = JSON.parse(localStorage.getItem('forumTopics')) || [];
+userName.value = localStorage.getItem('forumUser') || '';
+
+function save() {
+  localStorage.setItem('forumTopics', JSON.stringify(topics));
+}
+
+function currentUser() {
+  return userName.value.trim() || 'Гість';
+}
+
+function createMessage(text) {
+  return { id: Date.now() + Math.random(), author: currentUser(), text };
+}
+
+// Створення елемента з безпечним текстом (textContent захищає від вставки HTML)
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+function render() {
+  topicsBox.innerHTML = '';
+
+  topics.forEach(topic => {
+    const card = el('div', '', 'topic');
+    card.append(el('h2', topic.title));
+
+    topic.messages.forEach(message => {
+      const item = el('div', '', 'message');
+      item.append(el('strong', message.author), el('p', message.text));
+
+      // Редагувати та видаляти можна лише власні повідомлення
+      if (message.author === currentUser()) {
+        const editBtn = el('button', 'Редагувати');
+        editBtn.addEventListener('click', () => editMessage(message));
+
+        const deleteBtn = el('button', 'Видалити', 'delete');
+        deleteBtn.addEventListener('click', () => deleteMessage(topic, message.id));
+
+        item.append(editBtn, deleteBtn);
+      }
+      card.append(item);
+    });
+
+    // Форма відповіді
+    const form = el('form');
+    const input = el('textarea');
+    input.placeholder = 'Ваша відповідь';
+    input.required = true;
+    const button = el('button', 'Відповісти');
+    button.type = 'submit';
+    form.append(input, button);
+
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const text = input.value.trim();
+      if (!text) return;
+      topic.messages.push(createMessage(text));
+      save();
+      render();
+    });
+
+    card.append(form);
+    topicsBox.append(card);
+  });
+}
+
+function editMessage(message) {
+  const text = prompt('Змініть повідомлення:', message.text);
+  if (text === null || !text.trim()) return;
+  message.text = text.trim();
+  save();
+  render();
+}
+
+function deleteMessage(topic, id) {
+  if (!confirm('Видалити повідомлення?')) return;
+  topic.messages = topic.messages.filter(m => m.id !== id);
+  // Тема без повідомлень видаляється
+  if (topic.messages.length === 0) {
+    topics = topics.filter(t => t !== topic);
+  }
+  save();
+  render();
+}
+
+topicForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const title = topicTitle.value.trim();
+  const text = topicText.value.trim();
+  if (!title || !text) return;
+  topics.push({ title, messages: [createMessage(text)] });
+  save();
+  topicForm.reset();
+  render();
+});
+
+userName.addEventListener('input', () => {
+  localStorage.setItem('forumUser', userName.value);
+  render();
+});
+
+render();
+</script>
+</body>
+</html>

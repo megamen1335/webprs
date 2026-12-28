@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Простий форум</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: Arial, sans-serif; max-width: 700px; margin: 0 auto; padding: 16px; background: #f4f6f8; color: #222; }
+  section, .topic { background: #fff; border: 1px solid #ddd; border-radius: 8px; padding: 12px; margin-bottom: 16px; }
+  input, textarea { width: 100%; padding: 8px; margin-bottom: 8px; border: 1px solid #bbb; border-radius: 4px; font: inherit; }
+  button { padding: 6px 12px; border: 0; border-radius: 4px; background: #2563eb; color: #fff; cursor: pointer; margin-right: 6px; }
+  button:disabled { background: #999; cursor: default; }
+  button[data-action="delete"] { background: #dc2626; }
+  .message { border-top: 1px solid #eee; padding: 8px 0; }
+  .message p, h2 { overflow-wrap: anywhere; }
+  .message p { margin: 4px 0 8px; white-space: pre-wrap; }
+  #error { color: #dc2626; }
+</style>
+</head>
+<body>
+<h1>Простий форум</h1>
+<p id="error" role="alert"></p>
+
+<section>
+  <label for="userName">Ваше ім'я</label>
+  <input id="userName" maxlength="40" placeholder="Гість">
+</section>
+
+<section>
+  <form id="topicForm">
+    <input name="title" maxlength="100" placeholder="Назва нової теми" required>
+    <textarea name="text" maxlength="2000" placeholder="Перше повідомлення" required></textarea>
+    <button>Створити тему</button>
+  </form>
+</section>
+
+<div id="topics"></div>
+<nav>
+  <button id="prev">Назад</button>
+  <span id="pageInfo"></span>
+  <button id="next">Далі</button>
+</nav>
+
+<script>
+(() => {
+  'use strict';
+  const PAGE_SIZE = 5;
+  const KEYS = { data: 'forum.v2', name: 'forum.name', author: 'forum.authorId' };
+  const $ = id => document.getElementById(id);
+
+  const showError = text => { $('error').textContent = text; };
+  const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
+
+  // ---------- Сховище: єдине місце, що знає про localStorage ----------
+  const storage = {
+    read(key) {
+      try { return localStorage.getItem(key); } catch { return null; }
+    },
+    write(key, value) {
+      try { localStorage.setItem(key, value); showError(''); }
+      catch { showError('Не вдалося зберегти дані в браузері.'); }
+    }
+  };
+
+  const isMessage = m => !!m && [m.id, m.authorId, m.author, m.text].every(v => typeof v === 'string');
+  const isTopic = t => !!t && typeof t.id === 'string' && typeof t.title === 'string'
+    && Array.isArray(t.messages) && t.messages.every(isMessage);
+
+  function load() {
+    const raw = storage.read(KEYS.data);
+    if (!raw) return [];
+    try {
+      const data = JSON.parse(raw);
+      if (Array.isArray(data)) return data.filter(isTopic);
+    } catch { /* пошкоджений JSON */ }
+    storage.write(KEYS.data + '.backup', raw);
+    showError('Збережені дані пошкоджені. Створено резервну копію.');
+    return [];
+  }
+
+  // ---------- Стан ----------
+  let topics = load();
+  let page = 1;
+  const drafts = new Map(); // чернетки відповідей за id теми
+
+  let authorId = storage.read(KEYS.author);
+  if (!authorId) {
+    authorId = newId();
+    storage.write(KEYS.author, authorId);
+  }
+
+  const save = () => storage.write(KEYS.data, JSON.stringify(topics));
+  const createMessage = text => ({
+    id: newId(), authorId, author: $('userName').value.trim() || 'Гість', text
+  });
+
+  // ---------- Відображення ----------
+  function el(tag, props = {}, ...children) {
+    const node = Object.assign(document.createElement(tag), props);
+    node.append(...children);
+    return node;
+  }
+
+  const actionButton = (action, label) => {
+    const button = el('button', { type: 'button', textContent: label });
+    button.dataset.action = action;
+    return button;
+  };
+
+  function messageNode(message) {
+    const node = el('div', { className: 'message' },
+      el('strong', { textContent: message.author }),
+      el('p', { textContent: message.text }));
+    node.dataset.id = message.id;
+    if (message.authorId === authorId) {
+      node.append(actionButton('edit', 'Редагувати'), actionButton('delete', 'Видалити'));
+    }
+    return node;
+  }
+
+  function topicNode(topic) {
+    const list = el('div', { className: 'messages' }, ...topic.messages.map(messageNode));
+    const input = el('textarea', {
+      name: 'text', maxLength: 2000, required: true,
+      placeholder: 'Ваша відповідь', value: drafts.get(topic.id) || ''
+    });
+    const form = el('form', {}, input, el('button', { textContent: 'Відповісти' }));
+    const node = el('div', { className: 'topic' }, el('h2', { textContent: topic.title }), list, form);
+    node.dataset.id = topic.id;
+    return node;
+  }
+
+  // Повне перемальовування лише поточної сторінки
+  function renderPage() {
+    const pages = Math.max(1, Math.ceil(topics.length / PAGE_SIZE));
+    page = Math.min(page, pages);
+    const start = (page - 1) * PAGE_SIZE;
+    $('topics').replaceChildren(...topics.slice(start, start + PAGE_SIZE).map(topicNode));
+    $('pageInfo').textContent = `Сторінка ${page} з ${pages}`;
+    $('prev').disabled = page === 1;
+    $('next').disabled = page === pages;
+  }
+
+  // ---------- Події ----------
+  $('topicForm').addEventListener('submit', event => {
+    event.preventDefault();
+    const form = event.target;
+    const title = form.elements.title.value.trim();
+    const text = form.elements.text.value.trim();
+    if (!title || !text) return;
+    topics.unshift({ id: newId(), title, messages: [createMessage(text)] });
+    page = 1;
+    save();
+    form.reset();
+    renderPage();
+  });
+
+  // Делегування: по одному обробнику на весь список
+  $('topics').addEventListener('submit', event => {
+    event.preventDefault();
+    const card = event.target.closest('.topic');
+    const topic = topics.find(t => t.id === card.dataset.id);
+    const input = event.target.elements.text;
+    const text = input.value.trim();
+    if (!topic || !text) return;
+    const message = createMessage(text);
+    topic.messages.push(message);
+    save();
+    card.querySelector('.messages').append(messageNode(message));
+    event.target.reset();
+    drafts.delete(topic.id);
+  });
+
+  $('topics').addEventListener('input', event => {
+    const card = event.target.closest('.topic');
+    drafts.set(card.dataset.id, event.target.value);
+  });
+
+  $('topics').addEventListener('click', event => {
+    const action = event.target.dataset.action;
+    if (!action) return;
+    const card = event.target.closest('.topic');
+    const node = event.target.closest('.message');
+    const topic = topics.find(t => t.id === card.dataset.id);
+    const message = topic?.messages.find(m => m.id === node.dataset.id);
+    if (!message || message.authorId !== authorId) return;
+
+    if (action === 'edit') {
+      const text = prompt('Змініть повідомлення:', message.text)?.trim();
+      if (!text) return;
+      message.text = text.slice(0, 2000);
+      save();
+      node.querySelector('p').textContent = message.text;
+    } else if (confirm('Видалити повідомлення?')) {
+      topic.messages = topic.messages.filter(m => m !== message);
+      if (topic.messages.length) {
+        node.remove();
+      } else {
+        topics = topics.filter(t => t !== topic);
+        renderPage();
+      }
+      save();
+    }
+  });
+
+  $('prev').addEventListener('click', () => { page--; renderPage(); });
+  $('next').addEventListener('click', () => { page++; renderPage(); });
+  $('userName').addEventListener('input', e => storage.write(KEYS.name, e.target.value));
+
+  // Синхронізація між вкладками
+  window.addEventListener('storage', event => {
+    if (event.key === KEYS.data) { topics = load(); renderPage(); }
+  });
+
+  $('userName').value = storage.read(KEYS.name) || '';
+  renderPage();
+})();
+</script>
+</body>
+</html>
